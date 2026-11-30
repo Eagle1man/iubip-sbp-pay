@@ -120,15 +120,6 @@
 
       <div class="row">
         <div class="field">
-          <!-- id ≠ "phone": шаблон Bitrix выполняет $("#phone").mask(...) и перехватывает
-               поле с таким id (маска с "_", определений нет — ввод не принимается). -->
-          <label for="pay-phone">Телефон обучающегося</label>
-          <input type="tel" id="pay-phone" name="phone" placeholder="+7 900 000-00-00" maxlength="20" required>
-          <span class="err" data-for="phone"></span>
-          <span class="note">нужен для идентификации плательщика в СБП</span>
-        </div>
-
-        <div class="field">
           <label for="group">Группа</label>
           <input type="text" id="group" name="group" placeholder="ГР-12" maxlength="20" required>
           <span class="err" data-for="group"></span>

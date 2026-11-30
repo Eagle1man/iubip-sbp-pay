@@ -58,7 +58,7 @@ console.log('\n== валидация формы ==');
 function v(o) {
   return g.Validation.buildOrder({
     last: 'Петрова', first: 'Анна', middle: 'Ивановна',
-    phone: '+7 900 000-00-00', group: 'ГР-12', amount: 500, ...o,
+    group: 'ГР-12', amount: 500, ...o,
   });
 }
 const good = v({});
@@ -75,7 +75,8 @@ ok('сумма 500 принята', v({ amount: 500 }).ok);
 ok('сумма 0 отклонена', !v({ amount: 0 }).ok);
 ok('дробная сумма отклонена', !v({ amount: 500.5 }).ok);
 ok('ФИО с цифрами отклонено', !v({ last: 'Петрова2' }).ok);
-ok('телефон 5 цифр отклонён', !v({ phone: '12345' }).ok);
+ok('телефон 5 цифр отклонён', !g.Validation.validateField('phone', '12345').ok);
+ok('без телефона заказ собирается', good.ok && !('senderId' in good.order));
 ok('группа с кириллицей принята', v({ group: 'ГР-12' }).ok);
 ok('группа с пробелом принята', v({ group: 'ГР 12' }).ok);
 ok('группа из спецсимволов отклонена', !v({ group: '<script>' }).ok);
@@ -88,6 +89,9 @@ ok('в ошибке есть текст про 500',
 console.log('\n== запрос GetQRCd ==');
 const req = g.AlfaSBP.buildGetQRCdRequest({
   ...good.order,
+  /* Телефон со страницы убран, поэтому senderId адаптеру передаётся
+     явно: он нужен только для сохранённого пути через Альфу. */
+  senderId: '0079000000000',
 });
 ok('command = GetQRCd', req.command === 'GetQRCd');
 ok('qrcType = 02', req.qrcType === '02');

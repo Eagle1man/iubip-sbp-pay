@@ -93,7 +93,6 @@
       last: val('last'),
       first: val('first'),
       middle: val('middle'),
-      phone: val('phone'),
       group: val('group'),
       amount: val('amount'),
     });

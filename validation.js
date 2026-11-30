@@ -112,9 +112,10 @@
 
   /* Набор обязательных полей.
      Отчество необязательно — на это указывает и форма, и оферта
-     (акцепт по ст. 438 ГК РФ не требует отчества). */
-  var REQUIRED = ['last', 'first', 'phone', 'group', 'amount'];
-  var ALL_FIELDS = ['last', 'first', 'middle', 'phone', 'group', 'amount'];
+     (акцепт по ст. 438 ГК РФ не требует отчества).
+     Телефона в наборе нет: поле убрано со страницы. */
+  var REQUIRED = ['last', 'first', 'group', 'amount'];
+  var ALL_FIELDS = ['last', 'first', 'middle', 'group', 'amount'];
 
   /* Сборка заказа из формы + проверка всего набора полей */
   function buildOrder(form) {
@@ -165,8 +166,10 @@
           clean.first,
           clean.middle
         ),
-        phone: clean.phone,
-        senderId: clean.phone,
+        /* senderId (телефон плательщика для СБП) не собирается: поле
+           убрано со страницы. Если приём через Альфу вернут, телефон
+           придётся вернуть в форму и в ALL_FIELDS — adapter ждёт его
+           в order.senderId. */
         group: clean.group,
         amount: clean.amount,
         amountMinor: global.AlfaSBP.toMinorUnits(clean.amount),
