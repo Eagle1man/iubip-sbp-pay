@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "start": "node server/index.js",
-    "test": "node test/verify.js && node test/server-smoke.js"
+    "test": "node test/verify.js && node test/server-smoke.js && node test/retake-verify.js",
+    "test:retake": "node test/retake-verify.js"
   },
   "engines": {
     "node": ">=18"

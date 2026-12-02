@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Запись на пересдачу — ИУБиП</title>
+<meta name="description" content="Запись на пересдачу по дисциплинам с задолженностью: выбор предмета, преподавателя, даты и времени">
+<link rel="icon" href="../assets/iubip-logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="retake.css">
+</head>
+<body>
+
+<header class="site-head">
+  <div class="topbar">
+    <div class="wrap topbar-in">
+      <nav class="topbar-links">
+        <a href="https://iubip.ru/sveden/">Сведения об образовательной организации</a>
+        <a href="https://minobrnauki.gov.ru/">Минобрнауки</a>
+        <a href="https://edu.gov.ru/">Минпросвещения России</a>
+      </nav>
+      <span class="topbar-a11y">Версия для слабовидящих</span>
+    </div>
+  </div>
+
+  <div class="brandbar">
+    <div class="wrap brandbar-in">
+      <a class="brand" href="https://iubip.ru/">
+        <span class="brand-logo">
+          <img data-logo-src="../assets/iubip-logo.svg"
+               width="121" height="74"
+               alt="Логотип Южного университета (ИУБиП)">
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">ЮЖНЫЙ УНИВЕРСИТЕТ (ИУБиП)</span>
+          <span class="brand-latin">SOUTHERN UNIVERSITY (IMBL)</span>
+        </span>
+      </a>
+
+      <div class="contacts">
+        <div class="contact">
+          <span class="contact-label">Горячая линия (звонок бесплатный)</span>
+          <a class="contact-value" href="tel:88007755012">8 800 77-55-012</a>
+        </div>
+        <div class="contact">
+          <span class="contact-label">Учебный отдел</span>
+          <a class="contact-value" href="tel:+78632454565">8 (863) 245-45-65</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <nav class="mainnav">
+    <div class="wrap mainnav-in">
+      <a href="https://iubip.ru/">Экосистема Университета</a>
+      <a href="https://iubip.ru/education/">Образование</a>
+      <a href="../index.html">Оплата услуг</a>
+      <span class="mainnav-current">Запись на пересдачу</span>
+    </div>
+  </nav>
+</header>
+
+<header class="page-head">
+  <div class="wrap page-head-in">
+    <div>
+      <h1>Запись на пересдачу</h1>
+      <p class="sub">по дисциплинам, по которым есть академическая задолженность</p>
+    </div>
+    <button type="button" class="btn btn-ghost head-action" id="header-bookings" hidden>
+      Мои записи <span class="count" id="header-count" hidden>0</span>
+    </button>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="alert alert-info" id="notice" hidden>
+    Демонстрационный режим: данные учебные, оплата не проводится.
+  </div>
+
+  <!-- Индикатор шагов -->
+  <ol class="steps" id="steps" hidden>
+    <li data-step="subjects"><span class="dot">1</span><span class="label">Предмет</span></li>
+    <li data-step="teachers"><span class="dot">2</span><span class="label">Преподаватель</span></li>
+    <li data-step="dates"><span class="dot">3</span><span class="label">Дата</span></li>
+    <li data-step="times"><span class="dot">4</span><span class="label">Время</span></li>
+    <li data-step="confirm"><span class="dot">5</span><span class="label">Подтверждение</span></li>
+  </ol>
+
+  <!-- ШАГ 0: ВХОД -->
+  <section class="card" id="step-login">
+    <h2>Вход</h2>
+
+    <p class="lead">
+      Запись на пересдачу доступна студентам Южного университета (ИУБиП).
+      Личность подтверждается через личный кабинет LMS: университет сам сообщает
+      нам, кто вы, на каком курсе учитесь и по каким дисциплинам есть задолженность.
+    </p>
+
+    <a class="btn btn-primary btn-block" id="lms-login"
+       href="https://eiosiubip.ru/login/index.php" target="_blank" rel="noopener">
+      Войти через LMS
+    </a>
+    <p class="note">
+      Откроется страница входа <strong>eiosiubip.ru</strong>. Войдите под своей
+      учётной записью студента и вернитесь на эту страницу.
+    </p>
+
+    <div class="demo-box" id="demo-box">
+      <p class="demo-title">Демонстрация без LMS</p>
+      <p class="demo-text">
+        Вход через LMS подключается на стороне университета. Для показа сценария
+        используйте демонстрационного студента — данные учебные.
+      </p>
+      <button type="button" class="btn btn-secondary btn-block" id="demo-login">
+        Продолжить как студент (демо)
+      </button>
+    </div>
+
+    <div class="alert alert-error" id="login-alert" hidden></div>
+  </section>
+
+  <!-- ШАГ 1: ПРЕДМЕТ -->
+  <section class="card" id="step-subjects" hidden>
+    <h2><span class="num">1</span> Предмет</h2>
+
+    <p class="student-line" id="student-line"></p>
+
+    <label class="search">
+      <span class="visually-hidden">Поиск по предмету или преподавателю</span>
+      <input type="search" id="subject-search" placeholder="Поиск: предмет или преподаватель"
+             autocomplete="off">
+    </label>
+
+    <div class="choice-list" id="subject-list"></div>
+    <p class="empty" id="subjects-empty" hidden></p>
+    <button type="button" class="btn btn-more" id="subjects-more" hidden>Показать ещё</button>
+
+    <div class="alert alert-error" id="subjects-alert" hidden></div>
+  </section>
+
+  <!-- ШАГ 2: ПРЕПОДАВАТЕЛЬ -->
+  <section class="card" id="step-teachers" hidden>
+    <h2><span class="num">2</span> Преподаватель</h2>
+
+    <p class="chosen" id="teachers-subject"></p>
+
+    <div class="alert alert-error" id="teachers-alert" hidden></div>
+
+    <div class="choice-list" id="teacher-list"></div>
+    <p class="empty" id="teachers-empty" hidden>
+      У этого предмета пока нет преподавателей со свободными слотами.
+    </p>
+    <button type="button" class="btn btn-more" id="teachers-more" hidden>Показать ещё</button>
+
+    <div class="step-actions">
+      <button type="button" class="btn btn-ghost" data-back>← Назад</button>
+    </div>
+  </section>
+
+  <!-- ШАГ 3: ДАТА -->
+  <section class="card" id="step-dates" hidden>
+    <h2><span class="num">3</span> Дата</h2>
+
+    <p class="chosen" id="dates-teacher"></p>
+
+    <div class="alert alert-error" id="dates-alert" hidden></div>
+
+    <div class="grid grid-2" id="date-grid"></div>
+    <p class="empty" id="dates-empty" hidden></p>
+
+    <div class="step-actions">
+      <button type="button" class="btn btn-ghost" data-back>← Назад</button>
+    </div>
+  </section>
+
+  <!-- ШАГ 4: ВРЕМЯ -->
+  <section class="card" id="step-times" hidden>
+    <h2><span class="num">4</span> Время</h2>
+
+    <p class="chosen" id="times-date"></p>
+
+    <div class="alert alert-error" id="time-alert" hidden></div>
+
+    <div class="tabs" id="time-tabs" hidden></div>
+    <div class="grid grid-4" id="time-grid"></div>
+    <p class="empty" id="times-empty" hidden></p>
+
+    <div class="step-actions">
+      <button type="button" class="btn btn-ghost" data-back>← Назад</button>
+    </div>
+  </section>
+
+  <!-- ШАГ 5: ПОДТВЕРЖДЕНИЕ -->
+  <section class="card" id="step-confirm" hidden>
+    <h2><span class="num">5</span> Подтверждение</h2>
+
+    <p class="lead">Проверьте данные. После записи останется подтвердить оплату.</p>
+
+    <div class="alert alert-error" id="confirm-alert" hidden></div>
+
+    <dl class="facts" id="confirm-facts"></dl>
+
+    <button type="button" class="btn btn-primary btn-block" id="confirm-book">
+      Записаться
+    </button>
+    <div class="step-actions">
+      <button type="button" class="btn btn-ghost" data-back>← Назад</button>
+      <button type="button" class="btn btn-ghost" data-home>В главное меню</button>
+    </div>
+  </section>
+
+  <!-- ГОТОВО -->
+  <section class="card" id="step-done" hidden>
+    <div class="done-mark" aria-hidden="true">✓</div>
+    <h2 class="done-title">Вы записаны</h2>
+    <p class="done-sub">Запись создана. Осталось подтвердить оплату дополнительных услуг.</p>
+
+    <div class="done-number">
+      <span class="done-number-label">Номер записи</span>
+      <span class="done-number-value" id="done-number">—</span>
+    </div>
+
+    <p class="status-line">
+      Статус: <span class="chip" id="done-status">Ожидает оплаты</span>
+    </p>
+
+    <dl class="facts" id="done-facts"></dl>
+
+    <a class="btn btn-primary btn-block" id="done-pay" href="../index.html">
+      Оплатить дополнительные услуги
+    </a>
+    <div class="step-actions">
+      <button type="button" class="btn btn-ghost" id="done-bookings">Мои записи</button>
+      <button type="button" class="btn btn-ghost" id="done-again">Записаться ещё</button>
+    </div>
+
+    <p class="note">
+      Преподаватель увидит вас в списке только после того, как учебная часть
+      подтвердит оплату. Напоминание придёт накануне пересдачи.
+    </p>
+  </section>
+
+  <!-- МОИ ЗАПИСИ -->
+  <section class="card" id="step-bookings" hidden>
+    <h2>Мои записи</h2>
+
+    <div class="alert alert-error" id="bookings-alert" hidden></div>
+
+    <div class="booking-list" id="bookings-list"></div>
+    <p class="empty" id="bookings-empty" hidden>
+      Записей пока нет. Выберите предмет, чтобы записаться на пересдачу.
+    </p>
+
+    <div class="step-actions">
+      <button type="button" class="btn btn-ghost" data-home>← В главное меню</button>
+    </div>
+  </section>
+
+  <p class="page-foot">
+    По вопросам записи обращайтесь в учебный отдел:
+    <a href="tel:+78632454565">8 (863) 245-45-65</a>.
+    Оплата дополнительных образовательных услуг — на
+    <a href="../index.html">отдельной странице</a>.
+  </p>
+</main>
+
+<div class="visually-hidden" id="live" aria-live="polite"></div>
+
+<script src="retake-config.js"></script>
+<script src="retake-format.js"></script>
+<script src="retake-api.js"></script>
+<script src="retake-app.js"></script>
+</body>
+</html>
