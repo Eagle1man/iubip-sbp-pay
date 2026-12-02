@@ -16,6 +16,25 @@
 
   var STORE_KEY = 'iubip_retake_v1';
 
+  /* Кэш справочников на клиенте: при 2900 студентах сервер не должен
+     получать один и тот же список предметов на каждый шаг мастера.
+     Слоты кэшируются коротко — запись всё равно перепроверяет места. */
+  var cache = {};
+
+  var CACHE_TTL = {
+    subjects: 10000,
+    teachers: 10000,
+    dates: 5000,
+    slots: 3000,
+    bookings: 2000,
+  };
+
+  /* Повторы при перегрузке: 429 и 5xx — это «попробуйте ещё», а не отказ.
+     Повторяем только безопасные запросы: GET и запись с ключом
+     идемпотентности (повтор такой записи не создаст вторую). */
+  var RETRY = { attempts: 3, baseMs: 400, maxMs: 4000 };
+  var REQUEST_TIMEOUT_MS = 15000;
+
   var STATUS_LABELS = {
     PENDING_PAYMENT: 'Ожидает оплаты',
     PAID: 'Оплачено',
@@ -71,6 +90,43 @@
         /* переполнение или приватный режим — остаёмся в памяти */
       }
     }
+  }
+
+  /* Кэш хранит промис, а не значение: два одновременных запроса одного
+     и того же списка не пойдут на сервер дважды.
+     force — обойти кэш (кнопка «Повторить» после ошибки). */
+  function cacheGet(key, ttl, loader, force) {
+    if (force) delete cache[key];
+
+    var hit = cache[key];
+    var moment = Date.now();
+
+    if (hit && moment - hit.at < ttl) return hit.promise;
+
+    var promise = Promise.resolve().then(loader);
+    cache[key] = { at: moment, promise: promise };
+
+    promise.catch(function () {
+      if (cache[key] && cache[key].promise === promise) delete cache[key];
+    });
+
+    return promise;
+  }
+
+  function clearCache() {
+    cache = {};
+  }
+
+  /* После записи или отмены устаревают только те списки, где меняются
+     места. Предметы и преподаватели остаются — их дёргать заново незачем. */
+  function invalidateAvailability() {
+    Object.keys(cache).forEach(function (key) {
+      if (key === 'bookings' ||
+          key.indexOf('dates|') === 0 ||
+          key.indexOf('slots|') === 0) {
+        delete cache[key];
+      }
+    });
   }
 
   /* ---- Время ---- */
@@ -409,6 +465,7 @@
     state.bookings.push(booking);
     if (key) state.keys[key] = booking.id;
     saveState(state);
+    clearCache();
 
     return { ok: true, deduplicated: false, booking: decorate(booking) };
   }
@@ -462,6 +519,7 @@
     booking.status = 'CANCELLED';
     booking.cancelledAt = now().toISOString();
     saveState(state);
+    clearCache();
     return { ok: true, booking: decorate(booking) };
   }
 
@@ -474,26 +532,112 @@
 
   /* ---- Живой режим ---- */
 
+  function wait(ms) {
+    return new Promise(function (resolve) {
+      if (typeof global.setTimeout === 'function') global.setTimeout(resolve, ms);
+      else resolve();
+    });
+  }
+
+  /* Пауза перед повтором: сервер может прислать Retry-After (секунды или
+     дату), иначе — экспоненциальная задержка с небольшим разбросом,
+     чтобы 2900 клиентов не пошли на повтор одновременно. */
+  function retryDelay(attempt, res) {
+    var header = res && res.headers && typeof res.headers.get === 'function'
+      ? res.headers.get('Retry-After')
+      : null;
+
+    if (header) {
+      var seconds = Number(header);
+      if (isFinite(seconds) && seconds >= 0) {
+        return Math.min(seconds * 1000, 8000);
+      }
+      var moment = Date.parse(header);
+      if (!isNaN(moment)) {
+        return Math.max(0, Math.min(moment - Date.now(), 8000));
+      }
+    }
+
+    var base = RETRY.baseMs * Math.pow(2, attempt);
+    return Math.min(base + Math.random() * 150, RETRY.maxMs);
+  }
+
+  /* Запрос с таймаутом: зависшее соединение не должно держать студента
+     на экране «Загрузка…» бесконечно. */
+  function fetchWithTimeout(url, init) {
+    if (typeof global.AbortController !== 'function' ||
+        typeof global.setTimeout !== 'function') {
+      return fetch(url, init);
+    }
+
+    var controller = new global.AbortController();
+    var timer = global.setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
+    init.signal = controller.signal;
+
+    function done() {
+      global.clearTimeout(timer);
+    }
+
+    return fetch(url, init).then(function (res) {
+      done();
+      return res;
+    }, function (error) {
+      done();
+      throw error;
+    });
+  }
+
   function request(path, options) {
     var opts = options || {};
+    var method = opts.method || 'GET';
     var headers = { 'Accept': 'application/json' };
     if (opts.body) headers['Content-Type'] = 'application/json';
     if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;
 
-    return fetch(CFG.API_BASE + path, {
-      method: opts.method || 'GET',
-      headers: headers,
-      credentials: 'same-origin',
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-    }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (data) {
-        if (!res.ok) {
-          throw fail(data.code || 'HTTP_' + res.status,
+    /* POST без ключа идемпотентности повторять нельзя: второй запрос может
+       создать вторую запись. */
+    var attempts = (method === 'GET' || opts.idempotencyKey) ? RETRY.attempts : 1;
+
+    function attempt(number) {
+      return fetchWithTimeout(CFG.API_BASE + path, {
+        method: method,
+        headers: headers,
+        credentials: 'same-origin',
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (res.ok) return data;
+
+          var error = fail(data.code || 'HTTP_' + res.status,
             data.message || 'Сервис недоступен. Попробуйте позже.', data);
+          error.status = res.status;
+          error.retryable = res.status === 429 || res.status >= 500;
+
+          if (error.retryable && number + 1 < attempts) {
+            return wait(retryDelay(number, res)).then(function () {
+              return attempt(number + 1);
+            });
+          }
+
+          throw error;
+        });
+      }, function (networkError) {
+        if (number + 1 < attempts) {
+          return wait(retryDelay(number)).then(function () {
+            return attempt(number + 1);
+          });
         }
-        return data;
+
+        var error = fail('NETWORK',
+          'Нет связи с сервером. Проверьте подключение и повторите.', {
+            cause: networkError,
+          });
+        error.retryable = true;
+        throw error;
       });
-    });
+    }
+
+    return attempt(0);
   }
 
   function isLive() {
@@ -524,31 +668,42 @@
       return { student: DATA.STUDENT, mode: 'stub' };
     }),
 
-    getSubjects: wrap(function () {
-      if (isLive()) return request('/retake/subjects');
+    getSubjects: wrap(function (options) {
+      if (isLive()) {
+        return cacheGet('subjects', CACHE_TTL.subjects, function () {
+          return request('/retake/subjects');
+        }, options && options.force);
+      }
       return getSubjects();
     }),
 
-    getTeachers: wrap(function (subjectId) {
+    getTeachers: wrap(function (subjectId, options) {
       if (isLive()) {
-        return request('/retake/teachers?subjectId=' + encodeURIComponent(subjectId));
+        return cacheGet('teachers|' + subjectId, CACHE_TTL.teachers, function () {
+          return request('/retake/teachers?subjectId=' + encodeURIComponent(subjectId));
+        }, options && options.force);
       }
       return getTeachers(subjectId);
     }),
 
-    getDates: wrap(function (teacherId, subjectId) {
+    getDates: wrap(function (teacherId, subjectId, options) {
       if (isLive()) {
-        return request('/retake/dates?teacherId=' + encodeURIComponent(teacherId) +
-          '&subjectId=' + encodeURIComponent(subjectId));
+        return cacheGet('dates|' + teacherId + '|' + subjectId, CACHE_TTL.dates, function () {
+          return request('/retake/dates?teacherId=' + encodeURIComponent(teacherId) +
+            '&subjectId=' + encodeURIComponent(subjectId));
+        }, options && options.force);
       }
       return getDates(teacherId, subjectId);
     }),
 
-    getSlots: wrap(function (teacherId, subjectId, date) {
+    getSlots: wrap(function (teacherId, subjectId, date, options) {
       if (isLive()) {
-        return request('/retake/slots?teacherId=' + encodeURIComponent(teacherId) +
-          '&subjectId=' + encodeURIComponent(subjectId) +
-          '&date=' + encodeURIComponent(date));
+        return cacheGet('slots|' + teacherId + '|' + subjectId + '|' + date,
+          CACHE_TTL.slots, function () {
+            return request('/retake/slots?teacherId=' + encodeURIComponent(teacherId) +
+              '&subjectId=' + encodeURIComponent(subjectId) +
+              '&date=' + encodeURIComponent(date));
+          }, options && options.force);
       }
       return getSlots(teacherId, subjectId, date);
     }),
@@ -559,13 +714,20 @@
           method: 'POST',
           body: { slotId: params.slotId },
           idempotencyKey: params.idempotencyKey,
+        }).then(function (result) {
+          invalidateAvailability();
+          return result;
         });
       }
       return bookStub(params);
     }),
 
-    getBookings: wrap(function () {
-      if (isLive()) return request('/retake/bookings');
+    getBookings: wrap(function (options) {
+      if (isLive()) {
+        return cacheGet('bookings', CACHE_TTL.bookings, function () {
+          return request('/retake/bookings');
+        }, options && options.force);
+      }
       return listStub();
     }),
 
@@ -573,6 +735,9 @@
       if (isLive()) {
         return request('/retake/bookings/' + encodeURIComponent(bookingId) + '/cancel', {
           method: 'POST',
+        }).then(function (result) {
+          invalidateAvailability();
+          return result;
         });
       }
       return cancelStub(bookingId);
@@ -589,12 +754,18 @@
       STORE_KEY: STORE_KEY,
       findSubject: findSubject,
       findTeacher: findTeacher,
+      cacheGet: cacheGet,
+      clearCache: clearCache,
+      CACHE_TTL: CACHE_TTL,
+      RETRY: RETRY,
+      retryDelay: retryDelay,
     },
 
     _setNow: function (fn) { nowFn = fn || function () { return new Date(); }; },
 
     _reset: function () {
       memState = null;
+      clearCache();
       if (storage) {
         try { storage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
       }

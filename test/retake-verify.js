@@ -328,6 +328,75 @@ async function freeSlotFor(subjectId) {
   ok('есть идемпотентность', /idempotencyKey/.test(api));
   ok('есть проверка вместимости', /free <= 0/.test(api));
   ok('есть ограничение отмены', /CANCEL_HOURS/.test(api));
+  ok('есть повторы при перегрузке', /RETRY|retryable/.test(api));
+  ok('есть таймаут запроса', /AbortController/.test(api));
+  ok('есть кнопка «Повторить» при ошибке', /Повторить/.test(app));
+  ok('повтор обходит кэш', /force/.test(app) && /force/.test(api));
+
+  console.log('\n== кэш и повторы ==');
+  const { cacheGet, retryDelay, RETRY } = Api._internals;
+
+  function fakeResponse(status, body, headers) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: (name) => (headers && headers[name]) || null },
+      json: () => Promise.resolve(body),
+    };
+  }
+
+  eq('Retry-After в секундах', retryDelay(0, fakeResponse(429, {}, { 'Retry-After': '2' })), 2000);
+  ok('пауза растёт с попыткой', retryDelay(1) > retryDelay(0),
+    retryDelay(0) + ' / ' + retryDelay(1));
+  eq('Retry-After не больше 8 с',
+    retryDelay(5, fakeResponse(429, {}, { 'Retry-After': '999' })), 8000);
+
+  let loads = 0;
+  const loader = () => { loads += 1; return Promise.resolve(['a']); };
+  const first = cacheGet('test', 1000, loader);
+  const second = cacheGet('test', 1000, loader);
+  const [firstValue, secondValue] = await Promise.all([first, second]);
+  eq('одновременные запросы склеены', firstValue, secondValue);
+  eq('загрузчик вызван один раз', loads, 1);
+
+  await cacheGet('test', 1000, loader);
+  eq('повтор берётся из кэша', loads, 1);
+
+  await cacheGet('test', 1000, loader, true);
+  eq('force обходит кэш', loads, 2);
+
+  CFG.MODE = 'live';
+  const savedRetry = { ...RETRY };
+  RETRY.baseMs = 1;
+  RETRY.maxMs = 5;
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+
+  globalThis.fetch = () => {
+    calls += 1;
+    if (calls < 3) {
+      return Promise.resolve(fakeResponse(503, { code: 'BUSY', message: 'Перегружено' }));
+    }
+    return Promise.resolve(fakeResponse(200, [{ id: 's1' }]));
+  };
+
+  const retried = await Api.getSubjects({ force: true });
+  eq('503 повторён до успеха', calls, 3);
+  eq('данные получены после повтора', retried[0].id, 's1');
+
+  calls = 0;
+  globalThis.fetch = () => {
+    calls += 1;
+    return Promise.resolve(fakeResponse(503, { code: 'BUSY', message: 'Перегружено' }));
+  };
+  const noKeyErr = await errorOf(Api.book({ slotId: 'x' }));
+  eq('POST без ключа не повторяется', calls, 1);
+  ok('ошибка перегрузки доходит до страницы', noKeyErr && noKeyErr.code === 'BUSY');
+
+  CFG.MODE = 'stub';
+  globalThis.fetch = originalFetch;
+  Object.assign(RETRY, savedRetry);
+  Api._reset();
 
   console.log('\n' + (fails === 0
     ? 'ВСЕ ПРОВЕРКИ ПРОШЛИ (' + total + ')'

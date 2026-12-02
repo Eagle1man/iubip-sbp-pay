@@ -168,7 +168,7 @@
 
   /* ---- Шаг 1: предметы ---- */
 
-  function renderSubjects() {
+  function renderSubjects(force) {
     var token = ++renderSeq;
     var list = $('subject-list');
 
@@ -177,16 +177,20 @@
       : '';
 
     setAlert('subjects-alert', null);
+    $('subjects-empty').hidden = true;
     loading(list);
 
-    Api.getSubjects().then(function (subjects) {
+    Api.getSubjects({ force: force }).then(function (subjects) {
       if (token !== renderSeq) return;
       state.subjects = Array.isArray(subjects) ? subjects : [];
       paintSubjects();
     }).catch(function (error) {
       if (token !== renderSeq) return;
       clear(list);
-      setAlert('subjects-alert', error.message || 'Не удалось загрузить предметы.');
+      setAlert('subjects-alert', error.message || 'Не удалось загрузить предметы.', {
+        label: 'Повторить',
+        onClick: function () { renderSubjects(true); },
+      });
     });
   }
 
@@ -257,22 +261,26 @@
 
   /* ---- Шаг 2: преподаватели ---- */
 
-  function renderTeachers() {
+  function renderTeachers(force) {
     var token = ++renderSeq;
     var list = $('teacher-list');
 
     $('teachers-subject').textContent = 'Предмет: ' + state.subject.name;
     setAlert('teachers-alert', null);
+    $('teachers-empty').hidden = true;
     loading(list);
 
-    Api.getTeachers(state.subject.id).then(function (teachers) {
+    Api.getTeachers(state.subject.id, { force: force }).then(function (teachers) {
       if (token !== renderSeq) return;
       state.teachers = Array.isArray(teachers) ? teachers : [];
       paintTeachers();
     }).catch(function (error) {
       if (token !== renderSeq) return;
       clear(list);
-      setAlert('teachers-alert', error.message || 'Не удалось загрузить преподавателей.');
+      setAlert('teachers-alert', error.message || 'Не удалось загрузить преподавателей.', {
+        label: 'Повторить',
+        onClick: function () { renderTeachers(true); },
+      });
     });
   }
 
@@ -320,14 +328,16 @@
 
   /* ---- Шаг 3: даты ---- */
 
-  function renderDates() {
+  function renderDates(force) {
     var token = ++renderSeq;
     var grid = $('date-grid');
 
     $('dates-teacher').textContent = 'Преподаватель: ' + state.teacher.fio;
+    setAlert('dates-alert', null);
+    $('dates-empty').hidden = true;
     loading(grid);
 
-    Api.getDates(state.teacher.id, state.subject.id).then(function (dates) {
+    Api.getDates(state.teacher.id, state.subject.id, { force: force }).then(function (dates) {
       if (token !== renderSeq) return;
       clear(grid);
 
@@ -362,13 +372,17 @@
     }).catch(function (error) {
       if (token !== renderSeq) return;
       clear(grid);
-      setAlert('dates-alert', error.message || 'Не удалось загрузить даты.');
+      $('dates-empty').hidden = true;
+      setAlert('dates-alert', error.message || 'Не удалось загрузить даты.', {
+        label: 'Повторить',
+        onClick: function () { renderDates(true); },
+      });
     });
   }
 
   /* ---- Шаг 4: время ---- */
 
-  function renderTimes() {
+  function renderTimes(force) {
     var token = ++renderSeq;
     var grid = $('time-grid');
 
@@ -377,17 +391,24 @@
       'Дата: ' + dateInfo.full + ' · ' + state.teacher.fio;
 
     setAlert('time-alert', null);
+    $('times-empty').hidden = true;
+    $('time-tabs').hidden = true;
     loading(grid);
 
-    Api.getSlots(state.teacher.id, state.subject.id, state.date).then(function (slots) {
-      if (token !== renderSeq) return;
-      var free = (slots || []).filter(function (slot) { return slot.free > 0; });
-      paintTimes(free);
-    }).catch(function (error) {
-      if (token !== renderSeq) return;
-      clear(grid);
-      setAlert('time-alert', error.message || 'Не удалось загрузить время.');
-    });
+    Api.getSlots(state.teacher.id, state.subject.id, state.date, { force: force })
+      .then(function (slots) {
+        if (token !== renderSeq) return;
+        var free = (slots || []).filter(function (slot) { return slot.free > 0; });
+        paintTimes(free);
+      }).catch(function (error) {
+        if (token !== renderSeq) return;
+        clear(grid);
+        $('times-empty').hidden = true;
+        setAlert('time-alert', error.message || 'Не удалось загрузить время.', {
+          label: 'Повторить',
+          onClick: function () { renderTimes(true); },
+        });
+      });
   }
 
   function paintTimes(slots) {
@@ -559,7 +580,10 @@
         return;
       }
 
-      setAlert('confirm-alert', error.message || 'Не удалось создать запись.');
+      setAlert('confirm-alert', error.message || 'Не удалось создать запись.', {
+        label: 'Повторить',
+        onClick: confirmBooking,
+      });
     });
   }
 
@@ -593,14 +617,15 @@
 
   /* ---- Мои записи ---- */
 
-  function renderBookings() {
+  function renderBookings(force) {
     var token = ++renderSeq;
     var list = $('bookings-list');
 
     setAlert('bookings-alert', null);
+    $('bookings-empty').hidden = true;
     loading(list);
 
-    Api.getBookings().then(function (bookings) {
+    Api.getBookings({ force: force }).then(function (bookings) {
       if (token !== renderSeq) return;
       clear(list);
 
@@ -613,7 +638,10 @@
     }).catch(function (error) {
       if (token !== renderSeq) return;
       clear(list);
-      setAlert('bookings-alert', error.message || 'Не удалось загрузить записи.');
+      setAlert('bookings-alert', error.message || 'Не удалось загрузить записи.', {
+        label: 'Повторить',
+        onClick: function () { renderBookings(true); },
+      });
     });
   }
 
@@ -701,7 +729,10 @@
       show('subjects', { push: false });
       refreshCount();
     }).catch(function (error) {
-      setAlert('login-alert', error.message || 'Не удалось выполнить вход.');
+      setAlert('login-alert', error.message || 'Не удалось выполнить вход.', {
+        label: 'Повторить',
+        onClick: loginDemo,
+      });
     });
   }
 
