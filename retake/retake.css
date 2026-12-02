@@ -860,41 +860,229 @@ h2[tabindex="-1"]:focus { outline: none; }
 
 .page-foot a[href^="tel:"] { white-space: nowrap; }
 
-/* ---- Мобильные ---- */
+/* ---- Мобильные: чат как в MAX ---- */
 
+/* На телефоне страница превращается в переписку с ботом: сообщение-вопрос
+   и под ним только кнопки выбора. Поиск, индикатор шагов, шапка сайта и
+   пояснения скрыты — как в чате MAX. */
 @media (max-width: 640px) {
-  .wrap { padding: 0 14px; }
-  .card { padding: 18px 15px; }
+  body { background: #e6ebf1; }
 
-  /* Шапка на телефоне занимала весь первый экран: убираем служебную
-     строку и контакты, уменьшаем логотип. Телефон остаётся в подвале. */
-  .topbar { display: none; }
-  .brandbar-in { padding-top: 10px; padding-bottom: 10px; gap: 12px; }
-  .brand { gap: 10px; }
-  .brand-logo img { width: 84px; height: auto; }
-  .brand-name { font-size: 16px; }
-  .brand-latin { display: none; }
-  .contacts { display: none; }
+  .site-head, .page-foot { display: none; }
 
-  .mainnav-in a,
-  .mainnav-current { padding: 11px 14px; font-size: 14.5px; }
+  .wrap { max-width: 640px; padding: 0 10px; }
 
-  .page-head { padding: 16px 0 18px; }
-  .page-head h1 { margin-bottom: 4px; }
-}
+  .page-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: #fff;
+    border-bottom: 1px solid #d9dde5;
+    padding: 10px 0;
+  }
 
-@media (max-width: 560px) {
-  .steps { gap: 5px; }
-  .steps li { justify-content: center; }
-  .steps .label { display: none; }
-  .steps li.current { flex: 0 1 auto; }
-  .steps li.current .label { display: inline; font-size: 12px; }
-}
+  .page-head-in { align-items: center; gap: 10px; }
+  .page-head h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .page-head .sub { display: none; }
 
-@media (max-width: 420px) {
-  .grid-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .btn-slot .slot-main { font-size: 15px; }
-  .btn { font-size: 15.5px; padding: 11px 16px; }
+  .head-action {
+    min-height: 34px;
+    padding: 5px 11px;
+    font-size: 13px;
+    border-radius: 999px;
+  }
+
+  .count { min-width: 18px; height: 18px; font-size: 11px; }
+
+  .steps, .search, .note { display: none; }
+
+  .card {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    margin: 8px 0;
+  }
+
+  /* Заголовок шага — сообщение бота. */
+  .card h2 {
+    display: block;
+    background: #fff;
+    border-radius: 12px;
+    padding: 10px 13px;
+    margin: 0 0 6px;
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.35;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, .06);
+  }
+
+  .card h2 .num { display: none; }
+
+  .lead,
+  .student-line,
+  .chosen,
+  .empty,
+  .alert,
+  .facts,
+  .demo-box,
+  .done-sub,
+  .done-number,
+  .status-line,
+  .booking {
+    background: #fff;
+    border: 0;
+    border-radius: 12px;
+    padding: 10px 13px;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, .06);
+  }
+
+  .lead,
+  .chosen,
+  .student-line {
+    margin: 0 0 6px;
+    font-size: 14px;
+    color: #1a1d24;
+  }
+
+  .student-line { border-left: 0; }
+
+  .empty {
+    border: 0;
+    text-align: left;
+    color: #4a5a6a;
+  }
+
+  .alert { border: 0; margin: 0 0 6px; }
+  .alert-info { background: #dce9f8; color: #23405c; }
+  .alert-error { background: #fdecea; color: #7c1d17; }
+  .alert-warn { background: #fff8e1; color: #6b4b00; }
+  .alert-ok { background: #e6f5ec; color: #145c34; }
+
+  .demo-box { margin-top: 8px; }
+  .demo-title { font-size: 14px; margin-bottom: 6px; }
+  .demo-text { display: none; }
+
+  .choice-list, .booking-list { gap: 6px; }
+  .grid { gap: 6px; }
+  .grid-2, .grid-4 { grid-template-columns: 1fr; }
+
+  /* Кнопка выбора — как inline-кнопка в чате: белая, во всю ширину,
+     название и короткая подпись второй строкой. */
+  .choice {
+    min-height: 46px;
+    padding: 11px 13px;
+    border: 1px solid #b9c6d6;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: none;
+  }
+
+  .choice-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  .choice-title { font-size: 15px; font-weight: 400; line-height: 1.35; }
+
+  /* Подпись всегда отдельной строкой: иначе при переносе длинного названия
+     точка-разделитель оказывается в начале строки. */
+  .choice-meta {
+    display: block;
+    font-size: 12.5px;
+    color: #6b7a8c;
+    line-height: 1.35;
+  }
+
+  .choice-meta::before { content: none; }
+
+  .choice-side { display: none; }
+
+  .btn-slot {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 46px;
+    padding: 11px 13px;
+    border-color: #b9c6d6;
+    background: #fff;
+    box-shadow: none;
+  }
+
+  .btn-slot .slot-main { font-size: 15px; font-weight: 400; }
+  .btn-slot .slot-sub { font-size: 12.5px; color: #6b7a8c; }
+
+  .btn-slot .slot-sub::before {
+    content: "·";
+    margin-right: 6px;
+    color: #9aa7b6;
+  }
+
+  .tabs { gap: 6px; margin-bottom: 6px; }
+  .tab { background: #fff; border-color: #b9c6d6; }
+
+  .btn {
+    min-height: 46px;
+    padding: 11px 14px;
+    border-radius: 8px;
+    font-size: 15px;
+  }
+
+  .btn-primary { background: #2f6db5; }
+  .btn-primary:hover:not(:disabled) { background: #285f9e; }
+  .btn-secondary { background: #fff; border-color: #2f6db5; color: #2f6db5; }
+  .btn-ghost { background: #fff; border-color: #b9c6d6; color: #4a5a6a; }
+  .btn-more {
+    margin-top: 6px;
+    background: #fff;
+    border: 1px solid #b9c6d6;
+    color: #2f6db5;
+  }
+
+  .step-actions { margin-top: 6px; gap: 6px; }
+  .step-actions .btn { width: 100%; }
+
+  .facts { display: block; margin: 0 0 6px; }
+
+  .facts div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+  }
+
+  .facts dt {
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+    color: #6b7a8c;
+    margin: 0;
+  }
+
+  .facts dd {
+    font-size: 14px;
+    font-weight: 500;
+    text-align: right;
+  }
+
+  .done-mark { display: none; }
+  .done-title { justify-content: flex-start; margin-bottom: 6px !important; }
+  .done-title::before {
+    content: "✓";
+    color: var(--ok);
+    font-weight: 700;
+    margin-right: 6px;
+  }
+  .done-sub, .done-number, .status-line { margin: 0 0 6px; text-align: left; }
+  .done-number-label { font-size: 11px; }
+  .done-number-value { font-size: 19px; }
+  .status-line { font-size: 14px; }
+
+  .booking { padding: 11px 13px; }
+  .booking-actions { gap: 6px; }
+  .booking-actions .btn { flex: 1 1 100%; min-height: 42px; font-size: 14.5px; }
 }
 
 @media print {
