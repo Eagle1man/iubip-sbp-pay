@@ -390,6 +390,11 @@
     return 'П-' + year + '-' + pad(state.seq + 1, 6);
   }
 
+  /* Короткий латинский код записи для банка: П-2026-000001 → RT-2026-000001. */
+  function makePaymentRef(number) {
+    return String(number).replace(/^П-/, 'RT-');
+  }
+
   function makeIdempotencyKey() {
     if (global.crypto && typeof global.crypto.randomUUID === 'function') {
       return global.crypto.randomUUID();
@@ -447,9 +452,11 @@
       });
     }
 
+    var number = makeNumber(state);
     var booking = {
       id: 'bk-' + Date.now().toString(36) + '-' + pad(state.seq + 1, 4),
-      number: makeNumber(state),
+      number: number,
+      paymentRef: makePaymentRef(number),
       slotId: slot.id,
       subjectId: slot.subjectId,
       teacherId: slot.teacherId,
@@ -477,6 +484,7 @@
     return {
       id: booking.id,
       number: booking.number,
+      paymentRef: booking.paymentRef || makePaymentRef(booking.number),
       slotId: booking.slotId,
       subjectId: booking.subjectId,
       subjectName: subject ? subject.name : booking.subjectId,

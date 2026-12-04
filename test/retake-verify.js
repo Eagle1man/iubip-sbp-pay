@@ -292,7 +292,7 @@ async function freeSlotFor(subjectId) {
   const missingIds = requiredIds.filter((id) => !html.includes('id="' + id + '"'));
   ok('все ключевые id на месте', missingIds.length === 0, missingIds.join(', '));
 
-  ok('вход ведёт в LMS', html.includes('https://eiosiubip.ru/login/index.php'));
+  ok('вход ведёт в LMS', html.includes('https://lms.iubip.ru/dashboard'));
   ok('нет внешних скриптов', !/<script[^>]+src="https?:/.test(html));
   ok('нет inline-обработчиков', !/\son(click|change|input)=/i.test(html));
   ok('все кнопки с type', (html.match(/<button/g) || []).length ===

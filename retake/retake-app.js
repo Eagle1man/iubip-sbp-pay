@@ -155,6 +155,16 @@
     show(state.student ? 'subjects' : 'login', { push: false });
   }
 
+  /* Ссылка на оплату: страница ИУБиП + код записи для банка. */
+  function paymentUrl(booking) {
+    var base = CFG.PAYMENT_URL;
+    var ref = booking && booking.paymentRef;
+    if (!ref) return base;
+    var param = CFG.PAYMENT_REF_PARAM || 'booking';
+    return base + (base.indexOf('?') === -1 ? '?' : '&') +
+      encodeURIComponent(param) + '=' + encodeURIComponent(ref);
+  }
+
   function updateSteps() {
     var current = STEP_OF[state.view] || 0;
     Array.prototype.forEach.call($('steps').children, function (item) {
@@ -612,7 +622,7 @@
     freshFacts.id = 'done-facts';
     factsBox.parentNode.replaceChild(freshFacts, factsBox);
 
-    $('done-pay').href = CFG.PAYMENT_URL;
+    $('done-pay').href = paymentUrl(booking);
   }
 
   /* ---- Мои записи ---- */
@@ -655,7 +665,7 @@
     if (booking.status === 'PENDING_PAYMENT') {
       actions.appendChild(el('a', {
         class: 'btn btn-secondary',
-        href: CFG.PAYMENT_URL,
+        href: paymentUrl(booking),
         text: 'Оплатить',
       }));
 

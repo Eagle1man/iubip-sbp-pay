@@ -9,16 +9,19 @@ window.RETAKE_CONFIG = {
   MODE: 'stub',
 
   /* Вход через LMS. В боевом режиме — адрес начала авторизации на нашем
-     backend; в демонстрации кнопка ведёт на страницу входа Moodle. */
-  LMS_LOGIN_URL: 'https://eiosiubip.ru/login/index.php',
+     backend; в демонстрации кнопка ведёт в личный кабинет lms.iubip.ru. */
+  LMS_LOGIN_URL: 'https://lms.iubip.ru/dashboard',
   AUTH_URL: '/api/auth/lms/start',
 
   /* Наш backend (Fastify из iubip-retake-bot). */
   API_BASE: '/api',
 
-  /* Страница оплаты дополнительных образовательных услуг.
-     В репозитории это соседний index.html; на сайте ИУБиП — /student/payment/. */
-  PAYMENT_URL: '../index.html',
+  /* Страница оплаты дополнительных образовательных услуг — боевая
+     страница ИУБиП. */
+  PAYMENT_URL: 'https://iubip.ru/student/payment/',
+
+  /* Имя query-параметра, в котором передаём номер записи на оплату. */
+  PAYMENT_REF_PARAM: 'booking',
 
   /* Горизонт показа слотов: сколько дней вперёд преподаватель может назначить
      пересдачу. */
