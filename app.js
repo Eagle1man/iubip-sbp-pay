@@ -35,6 +35,29 @@
   var offerRead = false;
   var currentOrder = null;
 
+  /* Пересдача: ?booking=RT-2026-000241 — сумма фиксированная,
+     оплата через СБП на этой же странице, без внешней вкладки. */
+  var RETAKE_REF_RE = /^RT-\d{4}-\d{6}$/;
+  var bookingRef = (new URLSearchParams(location.search).get('booking') || '').trim();
+  var isRetake = RETAKE_REF_RE.test(bookingRef);
+  var qrTimer = null;
+  var currentQrcId = null;
+
+  if (isRetake) {
+    var amountEl = form.elements['amount'];
+    if (amountEl) {
+      amountEl.value = String((CFG && CFG.RETAKE_AMOUNT) || 500);
+      amountEl.readOnly = true;
+    }
+    var retakeNote = $('retake-note');
+    if (retakeNote) {
+      retakeNote.textContent =
+        'Оплата пересдачи. Номер записи: ' + bookingRef +
+        '. Сумма: ' + ((CFG && CFG.RETAKE_AMOUNT) || 500) + ' ₽.';
+      retakeNote.hidden = false;
+    }
+  }
+
   /* ---- Документы ---- */
   offerBody.innerHTML = global.OFFER_HTML;
   pdBody.innerHTML = global.PD_CONSENT_HTML;
@@ -164,9 +187,15 @@
     currentOrder = r.formState.order;
 
     clearErrors();
-    payLink.href = CFG.PAYMENT_URL;
     showFacts(currentOrder);
     payBlock.hidden = false;
+
+    if (isRetake) {
+      startRetakePayment(currentOrder);
+      return;
+    }
+
+    payLink.href = CFG.PAYMENT_URL;
     payBtn.textContent = 'Страница оплаты открыта в новой вкладке';
 
     /* Открываем новую вкладку тем же кликом, что и появление блока:
@@ -174,6 +203,106 @@
     window.open(CFG.PAYMENT_URL, '_blank', 'noopener,noreferrer');
 
     payBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /* ---- Пересдача: QR на этой же странице ---- */
+  function startRetakePayment(order) {
+    var external = $('external-pay');
+    var qrBlock = $('qr-block');
+    var qrImage = $('qr-image');
+    var qrStatus = $('qr-status');
+
+    if (external) external.hidden = true;
+    if (qrBlock) qrBlock.hidden = false;
+    if (qrStatus) {
+      qrStatus.textContent = 'Создаём QR-код для оплаты…';
+      qrStatus.classList.remove('ok');
+    }
+
+    payBtn.disabled = true;
+    payBtn.textContent = 'Ожидаем оплату…';
+    payBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    fetch((CFG.API_BASE || '/api') + '/payments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        last: order.last,
+        first: order.first,
+        middle: order.middle,
+        group: order.group,
+        phone: order.phone,
+        amount: (CFG.RETAKE_AMOUNT || 500),
+        booking: bookingRef,
+      }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || !data.ok) throw new Error((data && data.error) || 'Не удалось создать платёж');
+        if (data.image && qrImage) {
+          qrImage.src = data.image;
+          qrImage.hidden = false;
+        }
+        currentQrcId = data.qrcId || null;
+        if (qrStatus) {
+          qrStatus.textContent = 'Ожидаем оплату. Номер записи: ' + bookingRef;
+        }
+        pollRetakeStatus();
+      })
+      .catch(function (e) {
+        if (qrStatus) qrStatus.textContent = 'Ошибка: ' + e.message;
+        payBtn.disabled = false;
+        payBtn.textContent = 'Повторить';
+      });
+  }
+
+  /* Статус берём из двух источников: наш журнал (вебхук банка) и СБП-статус. */
+  function pollRetakeStatus() {
+    if (qrTimer) clearInterval(qrTimer);
+    var attempts = 0;
+
+    qrTimer = setInterval(function () {
+      attempts += 1;
+
+      /* Периодически сверяем статус в СБП: это обновляет наш журнал,
+         даже если вебхук банка задерживается. */
+      var probe = currentQrcId
+        ? fetch((CFG.API_BASE || '/api') + '/payments/' + encodeURIComponent(currentQrcId) + '/status')
+            .then(function (r) { return r.json(); })
+            .catch(function () {})
+        : Promise.resolve();
+
+      probe
+        .then(function () {
+          return fetch((CFG.API_BASE || '/api') + '/retake/payments/' + encodeURIComponent(bookingRef) + '/status', {
+            headers: { Accept: 'application/json' },
+          });
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data && data.status === 'PAID') {
+            clearInterval(qrTimer);
+            retakePaid(data);
+          } else if (attempts >= 120) {
+            clearInterval(qrTimer);
+            var st = $('qr-status');
+            if (st) st.textContent = 'Оплата пока не подтверждена. Обновите страницу позже.';
+            payBtn.disabled = false;
+            payBtn.textContent = 'Проверить ещё раз';
+          }
+        })
+        .catch(function () {});
+    }, 3000);
+  }
+
+  function retakePaid(data) {
+    var st = $('qr-status');
+    if (st) {
+      st.textContent = 'Оплата подтверждена' + (data && data.paidAt ? ': ' + data.paidAt : '.');
+      st.classList.add('ok');
+    }
+    payBtn.disabled = true;
+    payBtn.textContent = 'Оплачено';
   }
 
   /* ---- Модальное окно ПДн ---- */

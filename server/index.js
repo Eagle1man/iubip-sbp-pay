@@ -33,10 +33,19 @@ const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || '';
 const AUTH_HEADER = process.env.ALFA_AUTH_HEADER || '';
 const AUTH_SCHEME = process.env.ALFA_AUTH_SCHEME || 'header';
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
+const RETAKE_PAYMENTS_FILE = path.join(DATA_DIR, 'retake-payments.json');
 const MIN_AMOUNT = Number(process.env.MIN_AMOUNT || 500);
 const MAX_AMOUNT = 1000000;
+
+/* Пересдачи: фиксированная сумма и секрет подписи вебхука Альфа-Банка.
+   Секрет задаётся в окружении и в репозиторий не попадает. */
+const RETAKE_AMOUNT = Number(process.env.RETAKE_AMOUNT || 500);
+const ALFA_WEBHOOK_SECRET = process.env.ALFA_WEBHOOK_SECRET || '';
+const LMS_WEBHOOK_URL = process.env.LMS_WEBHOOK_URL || '';
+const LMS_WEBHOOK_SECRET = process.env.LMS_WEBHOOK_SECRET || '';
+const RETAKE_REF_RE = /^RT-\d{4}-\d{6}$/;
 
 /* ------------------------------------------------------------------ */
 /* Журнал: единственный источник правды о том, кто и за что платил     */
@@ -78,6 +87,116 @@ function saveOrder(order) {
 
 function guid() {
   return crypto.randomUUID();
+}
+
+/* ------------------------------------------------------------------ */
+/* Пересдачи: журнал оплат и проверка подписи вебхука                  */
+/* ------------------------------------------------------------------ */
+
+function readRetakePayments() {
+  ensureDataDir();
+  if (!fs.existsSync(RETAKE_PAYMENTS_FILE)) return [];
+  try {
+    return JSON.parse(fs.readFileSync(RETAKE_PAYMENTS_FILE, 'utf8'));
+  } catch (e) {
+    console.error('Ошибка чтения retake-payments:', e.message);
+    return [];
+  }
+}
+
+function writeRetakePayments(rows) {
+  ensureDataDir();
+  const tmp = RETAKE_PAYMENTS_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(rows, null, 2), 'utf8');
+  fs.renameSync(tmp, RETAKE_PAYMENTS_FILE);
+}
+
+/* Идемпотентная запись: одна операция банка = одна строка. */
+function upsertRetakePayment(record) {
+  const rows = readRetakePayments();
+  const key = record.mdOrder || (record.booking + '|' + record.operation + '|' + record.status);
+  let row = rows.find((r) => (r.mdOrder || (r.booking + '|' + r.operation + '|' + r.status)) === key);
+  if (!row) {
+    row = { createdAt: new Date().toISOString() };
+    rows.push(row);
+  }
+  Object.assign(row, record, { updatedAt: new Date().toISOString() });
+  writeRetakePayments(rows);
+  return row;
+}
+
+/* Контрольная сумма Альфа-Банка:
+   убрать checksum/sign_alias, отсортировать по имени, собрать
+   "имя;значение;...;" (с завершающей ;), HMAC-SHA256, HEX в верхнем регистре. */
+function alfaChecksumString(params) {
+  return Object.keys(params)
+    .filter((k) => k !== 'checksum' && k !== 'sign_alias')
+    .sort()
+    .map((k) => k + ';' + params[k] + ';')
+    .join('');
+}
+
+function verifyAlfaChecksum(params, secret) {
+  if (!secret) return false;
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(alfaChecksumString(params), 'utf8')
+    .digest('hex')
+    .toUpperCase();
+  const received = String(params.checksum || '').toUpperCase();
+  if (!received || received.length !== expected.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(received));
+  } catch (e) {
+    return false;
+  }
+}
+
+function collectCallbackParams(req, url, bodyText) {
+  const params = {};
+  for (const [k, v] of url.searchParams) params[k] = v;
+  if (bodyText) {
+    const raw = bodyText.trim();
+    if (raw.startsWith('{')) {
+      try {
+        Object.assign(params, JSON.parse(raw));
+      } catch (e) {
+        /* оставляем только query-параметры */
+      }
+    } else {
+      for (const [k, v] of new URLSearchParams(raw)) params[k] = v;
+    }
+  }
+  return params;
+}
+
+/* Пересылка подтверждения в LMS (необязательно). Не влияет на ответ банку. */
+function forwardToLms(payload) {
+  if (!LMS_WEBHOOK_URL) return;
+  try {
+    const body = Buffer.from(JSON.stringify(payload), 'utf8');
+    const u = new URL(LMS_WEBHOOK_URL);
+    const lib = u.protocol === 'https:' ? https : http;
+    const headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': body.length,
+    };
+    if (LMS_WEBHOOK_SECRET) {
+      headers['X-Retake-Signature'] = crypto
+        .createHmac('sha256', LMS_WEBHOOK_SECRET)
+        .update(body)
+        .digest('hex');
+    }
+    const r = lib.request(
+      { method: 'POST', hostname: u.hostname, port: u.port || undefined, path: u.pathname + u.search, headers },
+      (resp) => resp.resume()
+    );
+    r.on('error', (e) => console.error('LMS webhook error:', e.message));
+    r.setTimeout(10000, () => r.destroy());
+    r.end(body);
+  } catch (e) {
+    console.error('LMS webhook error:', e.message);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -339,7 +458,19 @@ const server = http.createServer(async (req, res) => {
     /* ---- Создание платежа: GetQRCd ---- */
     if (req.method === 'POST' && pathname === '/api/payments') {
       const body = JSON.parse((await readBody(req)) || '{}');
-      const v = validateOrder(body);
+
+      /* Режим пересдачи: сумма фиксированная, номер заказа = payment_ref (RT-...). */
+      const booking = String(body.booking || '').trim();
+      if (booking && !RETAKE_REF_RE.test(booking)) {
+        return sendJson(res, 400, { ok: false, error: 'Некорректный номер записи' });
+      }
+      if (booking && Number(body.amount) !== RETAKE_AMOUNT) {
+        return sendJson(res, 400, { ok: false, error: 'Сумма пересдачи фиксированная' });
+      }
+
+      const v = validateOrder(
+        booking ? { ...body, amount: RETAKE_AMOUNT, orderNumber: booking } : body
+      );
 
       if (!v.ok) {
         return sendJson(res, 400, { ok: false, error: 'Проверьте заполненные поля', errors: v.errors });
@@ -370,6 +501,7 @@ const server = http.createServer(async (req, res) => {
           JsonParam2: order.group,
           JsonParam3: order.orderNumber,
           JsonParam4: order.amountMinor,
+          ...(booking ? { JsonParam5: booking } : {}),
         },
       };
 
@@ -388,6 +520,7 @@ const server = http.createServer(async (req, res) => {
         qrcId: resp.qrcId,
         payrrn: resp.payrrn,
         orderNumber: order.orderNumber,
+        booking: booking || null,
         messageID: order.messageID,
         fio: order.fio,
         senderFio: order.senderFio,
@@ -446,6 +579,21 @@ const server = http.createServer(async (req, res) => {
         if (resp.amount) rec.reportedAmountMinor = resp.amount;
         if (resp.status === 'ACWP' && !rec.paidAt) rec.paidAt = new Date().toISOString();
         writeOrders(orders);
+
+        if (rec.booking && resp.status === 'ACWP') {
+          const paidAt = rec.paidAt || new Date().toISOString();
+          upsertRetakePayment({
+            booking: rec.booking,
+            mdOrder: resp.qrcId || rec.qrcId,
+            operation: 'deposited',
+            status: '1',
+            amount: resp.amount != null ? resp.amount : rec.reportedAmountMinor,
+            source: 'sbp',
+            paid: true,
+            paidAt,
+            raw: resp,
+          });
+        }
       }
 
       return sendJson(res, 200, {
@@ -477,6 +625,30 @@ const server = http.createServer(async (req, res) => {
         if (body.status === 'ACWP' && !rec.paidAt) rec.paidAt = new Date().toISOString();
         rec.notifiedAt = new Date().toISOString();
         writeOrders(orders);
+
+        if (rec.booking && body.status === 'ACWP') {
+          const paidAt = rec.paidAt || new Date().toISOString();
+          upsertRetakePayment({
+            booking: rec.booking,
+            mdOrder: body.qrcId || rec.qrcId,
+            operation: 'deposited',
+            status: '1',
+            amount: body.amount != null ? body.amount : rec.reportedAmountMinor,
+            source: 'sbp',
+            paid: true,
+            paidAt,
+            raw: body,
+          });
+          forwardToLms({
+            booking: rec.booking,
+            mdOrder: body.qrcId || rec.qrcId,
+            operation: 'deposited',
+            status: '1',
+            amount: body.amount != null ? body.amount : rec.reportedAmountMinor,
+            paidAt,
+            source: 'sbp',
+          });
+        }
       } else {
         console.warn('Нотификация по неизвестному qrcId:', body.qrcId);
       }
@@ -484,6 +656,76 @@ const server = http.createServer(async (req, res) => {
       /* Альфа ждёт HTTP 200. Неизвестные поля в уведомлении,
          по документации, ошибкой считаться не должны. */
       return sendJson(res, 200, { ok: true });
+    }
+
+    /* ---- Вебхук платёжных ссылок Альфа-Банка (пересдачи) ----
+       Банк присылает GET/POST с параметрами booking, mdOrder, operation,
+       status, checksum. Подпись — HMAC-SHA256 по отсортированным парам. */
+    if ((req.method === 'POST' || req.method === 'GET') && pathname === '/api/retake/webhook/alfa') {
+      const cbUrl = new URL(req.url, 'http://localhost');
+      const bodyText = req.method === 'POST' ? await readBody(req) : '';
+      const params = collectCallbackParams(req, cbUrl, bodyText);
+
+      if (!ALFA_WEBHOOK_SECRET) {
+        console.error('Retake webhook: не задан ALFA_WEBHOOK_SECRET — уведомление отклонено');
+        return sendJson(res, 503, { ok: false, error: 'Webhook secret is not configured' });
+      }
+
+      const verified = verifyAlfaChecksum(params, ALFA_WEBHOOK_SECRET);
+
+      if (!verified) {
+        console.warn('Retake webhook: неверная подпись', params.booking || params.orderNumber || '-');
+        return sendJson(res, 403, { ok: false, error: 'Invalid checksum' });
+      }
+
+      const booking = String(
+        params.booking ||
+          (RETAKE_REF_RE.test(String(params.orderNumber || '')) ? params.orderNumber : '')
+      ).trim();
+      const operation = String(params.operation || '');
+      const status = String(params.status || '');
+      const paid = verified && (operation === 'deposited' || operation === 'approved') && status === '1';
+      const amount = params.amount != null ? Number(params.amount) : null;
+
+      if (booking) {
+        const row = {
+          booking,
+          mdOrder: params.mdOrder || null,
+          operation,
+          status,
+          amount,
+          source: 'payment_link',
+          checksumVerified: verified,
+          paid,
+          paidAt: paid ? new Date().toISOString() : null,
+          raw: params,
+        };
+        upsertRetakePayment(row);
+        if (paid) forwardToLms(row);
+      } else {
+        console.warn('Retake webhook: нет booking в уведомлении');
+      }
+
+      /* Банк ожидает 200 OK; тело не важно. */
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end('OK');
+    }
+
+    /* ---- Статус оплаты пересдачи по номеру записи ---- */
+    const retakeStatusMatch = pathname.match(/^\/api\/retake\/payments\/([^/]+)\/status$/);
+    if (req.method === 'GET' && retakeStatusMatch) {
+      const ref = decodeURIComponent(retakeStatusMatch[1]).trim();
+      const rows = readRetakePayments().filter((r) => r.booking === ref);
+      const paidRow = rows.find((r) => r.paid);
+      return sendJson(res, 200, {
+        ok: true,
+        booking: ref,
+        paid: Boolean(paidRow),
+        status: paidRow ? 'PAID' : rows.length ? 'PENDING_PAYMENT' : 'NOT_FOUND',
+        paidAt: paidRow ? paidRow.paidAt || paidRow.updatedAt : null,
+        amount: paidRow ? paidRow.amount : (rows[0] ? rows[0].amount : null),
+        mdOrder: paidRow ? paidRow.mdOrder : (rows[0] ? rows[0].mdOrder : null),
+      });
     }
 
     /* ---- Выгрузка для бухгалтерии ---- */

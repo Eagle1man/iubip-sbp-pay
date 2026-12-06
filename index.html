@@ -185,6 +185,8 @@
   <section class="card" id="step-pay">
     <h2><span class="num">3</span> Оплата через СБП</h2>
 
+    <div id="retake-note" class="not-ready ok" hidden></div>
+
     <div id="not-ready" class="not-ready">
       Заполните все поля и подтвердите оба документа, чтобы продолжить.
     </div>
@@ -194,7 +196,17 @@
     </button>
 
     <div id="pay-block" hidden>
-      <div class="pay-link">
+      <div id="qr-block" hidden>
+        <p class="pay-link-text" id="qr-caption">
+          Отсканируйте QR-код в приложении банка. Страница останется открытой,
+          статус оплаты обновится автоматически.
+        </p>
+        <img id="qr-image" alt="QR-код для оплаты"
+             style="display:block;width:100%;max-width:300px;height:auto;margin:12px auto;">
+        <p class="pay-link-note" id="qr-status">Ожидаем оплату…</p>
+      </div>
+
+      <div class="pay-link" id="external-pay">
         <p class="pay-link-text">
           Откроется страница оплаты в новой вкладке. Оплата проходит
           на стороне платёжного сервиса — статус здесь не отслеживается.
