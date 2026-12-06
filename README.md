@@ -177,6 +177,18 @@ https://iubip.ru/api/retake/webhook/alfa
 
 Проверка: `node test/retake-webhook.js`.
 
+### Автоматическая загрузка подтверждений в LMS
+
+Когда LMS будет развёрнут, он может забирать подтверждения по API:
+
+```
+GET https://iubip.ru/api/retake/payments?status=paid&since=2026-12-06T00:00:00Z
+Authorization: Bearer <RETAKE_API_KEY>
+```
+
+Ответ: `{ ok, count, payments: [{ booking, paid, paidAt, amount, mdOrder, ... }] }`.
+Ключ `RETAKE_API_KEY` задаётся на сервере и в git не попадает. Альтернатива — пересылка вебхука в LMS (`LMS_WEBHOOK_URL`).
+
 ### QR-коды в `assets/`
 
 Скрипт `tools/gen-qr.mjs` выпускает три пары SVG+PNG:

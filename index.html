@@ -201,8 +201,7 @@
           Отсканируйте QR-код в приложении банка. Страница останется открытой,
           статус оплаты обновится автоматически.
         </p>
-        <img id="qr-image" alt="QR-код для оплаты"
-             style="display:block;width:100%;max-width:300px;height:auto;margin:12px auto;">
+        <div id="qr-svg" style="display:flex;justify-content:center;margin:12px auto;max-width:300px;"></div>
         <p class="pay-link-note" id="qr-status">Ожидаем оплату…</p>
       </div>
 
@@ -252,6 +251,7 @@
 <script src="offer.js"></script>
 <script src="alfa-sbp.js"></script>
 <script src="validation.js"></script>
+<script src="qr-renderer.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

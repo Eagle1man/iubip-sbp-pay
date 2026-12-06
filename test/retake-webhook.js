@@ -36,10 +36,15 @@ function checksum(params, secret) {
   return crypto.createHmac('sha256', secret).update(str, 'utf8').digest('hex').toUpperCase();
 }
 
-function request(method, urlPath, body) {
+function request(method, urlPath, body, extraHeaders) {
+  const headers = { ...(extraHeaders || {}) };
+  if (body) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    headers['Content-Length'] = Buffer.byteLength(body);
+  }
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port: PORT, path: urlPath, method, headers: body ? { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) } : {} },
+      { hostname: '127.0.0.1', port: PORT, path: urlPath, method, headers },
       (res) => {
         let data = '';
         res.on('data', (c) => (data += c));
@@ -67,7 +72,7 @@ async function waitReady() {
 
 (async () => {
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], {
-    env: { ...process.env, PORT: String(PORT), DATA_DIR, ALFA_WEBHOOK_SECRET: SECRET, RETAKE_AMOUNT: '500' },
+    env: { ...process.env, PORT: String(PORT), DATA_DIR, ALFA_WEBHOOK_SECRET: SECRET, RETAKE_AMOUNT: '500', RETAKE_API_KEY: 'test-api-key' },
     stdio: 'ignore',
   });
 
@@ -104,6 +109,19 @@ async function waitReady() {
 
     const s2 = await request('GET', '/api/retake/payments/RT-2026-999999/status');
     ok('неизвестная запись — NOT_FOUND', JSON.parse(s2.body).status === 'NOT_FOUND');
+
+    const noKey = await request('GET', '/api/retake/payments');
+    ok('выгрузка без ключа — 401', noKey.status === 401, 'status=' + noKey.status);
+
+    const withKey = await request('GET', '/api/retake/payments?status=paid', null, {
+      Authorization: 'Bearer test-api-key',
+    });
+    const payload = JSON.parse(withKey.body);
+    ok(
+      'выгрузка для LMS — оплата видна',
+      withKey.status === 200 && payload.count >= 1 && payload.payments.some((p) => p.booking === BOOKING && p.paid),
+      withKey.body.slice(0, 300)
+    );
   } catch (e) {
     failed += 1;
     console.log('  FAIL исключение: ' + e.message);

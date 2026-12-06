@@ -205,55 +205,65 @@
     payBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  /* ---- Пересдача: QR на этой же странице ---- */
+  /* ---- Пересдача: ссылка Альфа-Банка на этой же странице ----
+     Банк не поддерживает return URL у платёжной ссылки, поэтому
+     подтверждение приходит вебхуком на наш сервер, а страница
+     опрашивает его и показывает статус. */
+  function retakePaymentLink() {
+    var base = (CFG && CFG.RETAKE_PAYMENT_LINK) || '';
+    if (!base) return '';
+    return base + (base.indexOf('?') >= 0 ? '&' : '?') + 'booking=' + encodeURIComponent(bookingRef);
+  }
+
   function startRetakePayment(order) {
     var external = $('external-pay');
     var qrBlock = $('qr-block');
-    var qrImage = $('qr-image');
+    var qrSvg = $('qr-svg');
     var qrStatus = $('qr-status');
+    var link = retakePaymentLink();
 
-    if (external) external.hidden = true;
+    if (!link) {
+      if (qrStatus) qrStatus.textContent = 'Не задана ссылка на оплату (RETAKE_PAYMENT_LINK).';
+      return;
+    }
+
     if (qrBlock) qrBlock.hidden = false;
     if (qrStatus) {
-      qrStatus.textContent = 'Создаём QR-код для оплаты…';
+      qrStatus.textContent =
+        'Отсканируйте QR-код или нажмите «Перейти к оплате». Номер записи: ' + bookingRef + '.';
       qrStatus.classList.remove('ok');
     }
 
-    payBtn.disabled = true;
-    payBtn.textContent = 'Ожидаем оплату…';
-    payBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (qrSvg && global.QrCode && global.QrCode.encodeToSvg) {
+      try {
+        var qr = global.QrCode.encodeToSvg(link, { size: 300, border: 2 });
+        qrSvg.innerHTML = qr.svg;
+      } catch (e) {
+        qrSvg.textContent = '';
+      }
+    }
 
-    fetch((CFG.API_BASE || '/api') + '/payments', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        last: order.last,
-        first: order.first,
-        middle: order.middle,
-        group: order.group,
-        phone: order.phone,
-        amount: (CFG.RETAKE_AMOUNT || 500),
-        booking: bookingRef,
-      }),
-    })
-      .then(function (r) { return r.json(); })
-      .then(function (data) {
-        if (!data || !data.ok) throw new Error((data && data.error) || 'Не удалось создать платёж');
-        if (data.image && qrImage) {
-          qrImage.src = data.image;
-          qrImage.hidden = false;
-        }
-        currentQrcId = data.qrcId || null;
-        if (qrStatus) {
-          qrStatus.textContent = 'Ожидаем оплату. Номер записи: ' + bookingRef;
-        }
-        pollRetakeStatus();
-      })
-      .catch(function (e) {
-        if (qrStatus) qrStatus.textContent = 'Ошибка: ' + e.message;
-        payBtn.disabled = false;
-        payBtn.textContent = 'Повторить';
-      });
+    if (external) {
+      external.hidden = false;
+      var txt = external.querySelector('.pay-link-text');
+      if (txt) {
+        txt.textContent =
+          'Оплата проходит на стороне Альфа-Банка по персональной ссылке. ' +
+          'После оплаты вернитесь на эту страницу — статус обновится автоматически.';
+      }
+      if (payLink) {
+        payLink.href = link;
+        payLink.textContent = 'Перейти к оплате';
+      }
+    }
+
+    payBtn.disabled = false;
+    payBtn.textContent = 'Открыть страницу оплаты';
+
+    /* Открываем вкладку тем же кликом — блокировщик не сработает. */
+    window.open(link, '_blank', 'noopener,noreferrer');
+    pollRetakeStatus();
+    payBlock.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   /* Статус берём из двух источников: наш журнал (вебхук банка) и СБП-статус. */
@@ -283,10 +293,10 @@
           if (data && data.status === 'PAID') {
             clearInterval(qrTimer);
             retakePaid(data);
-          } else if (attempts >= 120) {
+          } else if (attempts >= 600) {
             clearInterval(qrTimer);
             var st = $('qr-status');
-            if (st) st.textContent = 'Оплата пока не подтверждена. Обновите страницу позже.';
+            if (st) st.textContent = 'Оплата пока не подтверждена. Обновите страницу позже или обратитесь в деканат.';
             payBtn.disabled = false;
             payBtn.textContent = 'Проверить ещё раз';
           }

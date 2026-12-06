@@ -728,6 +728,49 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    /* ---- Подтверждения для LMS (pull по API-ключу) ---- */
+    if (req.method === 'GET' && pathname === '/api/retake/payments') {
+      const apiKey = process.env.RETAKE_API_KEY || '';
+      const header = String(req.headers.authorization || '');
+      const given = header.replace(/^Bearer\s+/i, '') || String(req.headers['x-api-key'] || '');
+      const okKey =
+        apiKey &&
+        given.length === apiKey.length &&
+        crypto.timingSafeEqual(Buffer.from(given), Buffer.from(apiKey));
+
+      if (!okKey) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+
+      const q = new URL(req.url, 'http://localhost');
+      let rows = readRetakePayments();
+      if (q.searchParams.get('status') === 'paid') rows = rows.filter((r) => r.paid);
+      const since = q.searchParams.get('since');
+      if (since) {
+        const t = Date.parse(since);
+        if (!isNaN(t)) {
+          rows = rows.filter((r) => Date.parse(r.updatedAt || r.createdAt || 0) >= t);
+        }
+      }
+      rows.sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')));
+      rows = rows.slice(-1000);
+
+      return sendJson(res, 200, {
+        ok: true,
+        count: rows.length,
+        payments: rows.map((r) => ({
+          booking: r.booking,
+          paid: Boolean(r.paid),
+          paidAt: r.paidAt || null,
+          amount: r.amount != null ? r.amount : null,
+          mdOrder: r.mdOrder || null,
+          operation: r.operation || null,
+          status: r.status || null,
+          updatedAt: r.updatedAt || null,
+        })),
+      });
+    }
+
     /* ---- Выгрузка для бухгалтерии ---- */
     if (req.method === 'GET' && pathname === '/api/orders.csv') {
       const orders = readOrders();
