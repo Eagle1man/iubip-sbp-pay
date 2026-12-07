@@ -37,7 +37,7 @@
 
   /* Пересдача: ?booking=RT-2026-000241 — сумма фиксированная,
      оплата через СБП на этой же странице, без внешней вкладки. */
-  var RETAKE_REF_RE = /^RT-\d{4}-\d{6}$/;
+  var RETAKE_REF_RE = /^[A-Z]{2,4}-\d{4}-\d{6}$/;
   var bookingRef = (new URLSearchParams(location.search).get('booking') || '').trim();
   var isRetake = RETAKE_REF_RE.test(bookingRef);
   var qrTimer = null;
@@ -284,7 +284,7 @@
 
       probe
         .then(function () {
-          return fetch((CFG.API_BASE || '/api') + '/retake/payments/' + encodeURIComponent(bookingRef) + '/status', {
+          return fetch((CFG.RETAKE_API_BASE || CFG.API_BASE || '/api') + '/retake/payments/' + encodeURIComponent(bookingRef) + '/status', {
             headers: { Accept: 'application/json' },
           });
         })
